@@ -167,7 +167,18 @@ class OptimisticJSONParser(JSONParser):
     def _parse_string(self, input_str, decode_error):
         """Parse a JSON string, respecting escaped quotes if present."""
         end = input_str.find('"', 1)
-        while end != -1 and input_str[end - 1] == "\\":
+        # A quote terminates the string unless it is escaped, i.e. preceded by an
+        # *odd* number of consecutive backslashes. Counting the run of backslashes
+        # (rather than just checking the single preceding char) correctly handles
+        # escaped backslashes like "...\\" where the final quote is a real terminator.
+        while end != -1:
+            num_backslashes = 0
+            idx = end - 1
+            while idx >= 0 and input_str[idx] == "\\":
+                num_backslashes += 1
+                idx -= 1
+            if num_backslashes % 2 == 0:
+                break
             end = input_str.find('"', end + 1)
 
         if end == -1:

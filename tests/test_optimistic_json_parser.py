@@ -133,6 +133,66 @@ def test_parse_string_with_escapes(strict_parser):
     assert result == 'This is a "test" string', "String with escaped quotes should parse correctly."
 
 
+def test_parse_string_ending_with_escaped_backslash_strict(strict_parser):
+    """
+    Regression test: a string value whose content ends with a backslash is written
+    in JSON as an escaped backslash followed by the closing quote (e.g. "a\\\\").
+
+    The fallback string scanner used to only inspect the single character before each
+    candidate closing quote, so it mistook the real terminator for an escaped quote.
+
+    To reach the fallback ``_parse_string`` path we must give the parser input that
+    ``json.loads`` rejects (here, a trailing comma) but that still contains the
+    escaped-backslash string. A closing quote should only be treated as escaped when
+    preceded by an *odd* number of backslashes.
+    """
+    # {"path": "C:\\",}  -- trailing comma makes this invalid JSON, forcing the
+    # OptimisticJSONParser fallback. The path value is  C:\
+    input_str = '{"path": "C:\\\\",}'
+    # Confirm the fixture really does force the fallback (i.e. is invalid JSON).
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(input_str)
+
+    result = strict_parser.parse(input_str)
+    # In strict mode the inner string is decoded via json.loads, so the backslash
+    # collapses: C:\\ -> C:\
+    assert result == {"path": "C:\\"}, f"Object value mis-parsed (terminator swallowed): {result!r}"
+
+
+def test_parse_string_ending_with_escaped_backslash_lenient(lenient_parser):
+    """
+    Same regression as above but in lenient mode, where inner content is returned
+    raw (without unescaping). The important property is that the string value stops
+    at its real closing quote instead of swallowing the trailing ``",}`` delimiters.
+    """
+    input_str = '{"path": "C:\\\\",}'
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(input_str)
+
+    result = lenient_parser.parse(input_str)
+    assert set(result.keys()) == {"path"}, f"Unexpected keys: {result!r}"
+    value = result["path"]
+    # The terminating quote / comma / brace must NOT be part of the value.
+    assert not value.endswith('"'), f"Value swallowed the closing quote: {value!r}"
+    assert "," not in value and "}" not in value, f"Value swallowed structural delimiters: {value!r}"
+
+
+def test_parse_array_string_ending_with_escaped_backslash_strict(strict_parser):
+    """
+    Regression test inside an array: an element whose value ends with a backslash
+    ("a\\\\") followed by trailing tokens that force the fallback parser. The buggy
+    scanner walked past the closing quote and the ``]``, leaving an unterminated
+    string that ``json.loads`` then rejected.
+    """
+    # ["a\\"]x  -> element value is  a\  ; trailing 'x' forces the fallback path.
+    input_str = '["a\\\\"]x'
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(input_str)
+
+    result = strict_parser.parse(input_str)
+    assert result == ["a\\"], f"Expected ['a\\\\'], got {result!r}"
+
+
 def test_parse_incomplete_string_strict(strict_parser):
     """
     Test how a strict parser handles an incomplete string.
