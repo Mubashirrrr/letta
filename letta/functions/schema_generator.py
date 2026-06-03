@@ -122,7 +122,30 @@ def type_to_json_schema_type(py_type) -> dict:
 
     # Handle literals
     if get_origin(py_type) is Literal:
-        return {"type": "string", "enum": get_args(py_type)}
+        literal_values = get_args(py_type)
+        # Infer the JSON schema type from the literal members instead of assuming
+        # they are always strings. A schema like {"type": "string", "enum": [1, 2]}
+        # (produced for Literal[1, 2]) is self-contradictory and rejected by strict
+        # validators. NOTE: bool must be checked before int since bool subclasses int.
+        def _json_type_of(value) -> str:
+            if isinstance(value, bool):
+                return "boolean"
+            if isinstance(value, int):
+                return "integer"
+            if isinstance(value, float):
+                return "number"
+            if value is None:
+                return "null"
+            return "string"
+
+        literal_types = []
+        for value in literal_values:
+            json_type = _json_type_of(value)
+            if json_type not in literal_types:
+                literal_types.append(json_type)
+
+        schema_type = literal_types[0] if len(literal_types) == 1 else literal_types
+        return {"type": schema_type, "enum": list(literal_values)}
 
     # Handle tuple types (specifically fixed-length like Tuple[int, int])
     if origin in (tuple, Tuple):

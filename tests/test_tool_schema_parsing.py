@@ -925,3 +925,49 @@ def test_enable_strict_mode_does_not_mutate_original():
     # Result should be different
     assert result["strict"] is True
     assert len(result["parameters"]["required"]) == 1
+
+
+def test_type_to_json_schema_literal_str():
+    """String literals map to a string-typed enum (backward compatible)."""
+    from typing import Literal
+
+    from letta.functions.schema_generator import type_to_json_schema_type
+
+    result = type_to_json_schema_type(Literal["a", "b", "c"])
+    assert result == {"type": "string", "enum": ["a", "b", "c"]}
+
+
+def test_type_to_json_schema_literal_int():
+    """Regression: integer literals must produce an integer type, not 'string'.
+
+    Previously Literal[...] was always mapped to {"type": "string", "enum": [...]},
+    producing a self-contradictory schema like {"type": "string", "enum": [1, 2, 3]}
+    that strict JSON-schema validators (e.g. OpenAI structured outputs) reject.
+    """
+    from typing import Literal
+
+    from letta.functions.schema_generator import type_to_json_schema_type
+
+    result = type_to_json_schema_type(Literal[1, 2, 3])
+    assert result == {"type": "integer", "enum": [1, 2, 3]}
+
+
+def test_type_to_json_schema_literal_bool():
+    """Boolean literals must map to boolean type (bool is checked before int)."""
+    from typing import Literal
+
+    from letta.functions.schema_generator import type_to_json_schema_type
+
+    result = type_to_json_schema_type(Literal[True, False])
+    assert result == {"type": "boolean", "enum": [True, False]}
+
+
+def test_type_to_json_schema_literal_mixed():
+    """Mixed-type literals produce a JSON-schema type array."""
+    from typing import Literal
+
+    from letta.functions.schema_generator import type_to_json_schema_type
+
+    result = type_to_json_schema_type(Literal[1, "a"])
+    assert result["enum"] == [1, "a"]
+    assert result["type"] == ["integer", "string"]
